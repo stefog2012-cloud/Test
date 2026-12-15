@@ -32,8 +32,11 @@
     if (s == null) return NaN;
     s = String(s).trim().replace(/\s/g, '');
     if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); // 1.200 = Tausenderpunkt
     return parseFloat(s.replace(',', '.'));
   };
+  // Zahl für Eingabefelder: ohne Tausenderpunkt, damit sie beim Bearbeiten eindeutig bleibt
+  const fmtIn = (v, dec) => isFinite(v) ? v.toLocaleString('de-DE', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: false }) : '';
   const fmt = (v, dec) => isFinite(v) ? v.toLocaleString('de-DE', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : '–';
   const dims = (arr) => {
     const cnt = new Map();
@@ -188,7 +191,24 @@
     render();
   }
 
+  // Manuelle Platte: rechteckige Kontur L × B ohne Ausschnitte
+  function plateRes(L, B) {
+    if (!(L > 0 && B > 0)) return null;
+    const pts = [[0, 0], [L, 0], [L, B], [0, B]];
+    return {
+      area: L * B, outer: 1, holes: 0, round: 0, slots: 0, other: 0, holeList: [],
+      rect: { area: L * B, length: Math.max(L, B), width: Math.min(L, B), angle: 0, corners: pts.map(p => p.slice()) },
+      width: L, height: B, bbox: [0, 0, L, B], unclosed: 0, unitFactor: 1, warnings: [],
+      loops: [{ pts, depth: 0 }]
+    };
+  }
+
   function compute(row) {
+    if (row.manual) {
+      row.res = plateRes(row.len, row.wid);
+      row.error = row.res ? null : 'Länge und Breite eingeben';
+      return;
+    }
     try {
       row.res = DxfArea.computeArea(row.text, { layer: el.layer.value });
       row.error = row.res.loops.length ? null : row.res.warnings[0];
@@ -341,17 +361,19 @@
           warns.push({ t: parts.join(' · '), cls: 'info' });
         }
       }
-      if (!r.qtyFromName) warns.push({ t: 'Stückzahl nicht im Dateinamen – bitte prüfen', cls: 'warn' });
+      if (!r.qtyFromName && !r.manual) warns.push({ t: 'Stückzahl nicht im Dateinamen – bitte prüfen', cls: 'warn' });
       const thkBad = !(r.thk > 0);
       return `<tr data-id="${r.id}" class="${r.error ? 'errrow' : ''}">
         <td class="c-thumb">${thumb(r.res)}</td>
         <td class="c-pos" data-l="Position"><input class="pos" data-f="pos" value="${esc(r.pos)}"></td>
         <td class="file c-file" title="${esc(r.path)}">${esc(r.name)}${warns.map(w => `<span class="${w.cls}">${esc(w.t)}</span>`).join('')}</td>
         <td class="num c-qty" data-l="Stück"><input class="qty" data-f="qty" inputmode="numeric" value="${r.qty}"></td>
-        <td class="num c-thk" data-l="Stärke mm"><input class="thk ${thkBad ? 'bad' : ''}" data-f="thk" inputmode="decimal" value="${r.thk != null ? fmt(r.thk, r.thk % 1 ? 2 : 0) : ''}" placeholder="mm"></td>
+        <td class="num c-thk" data-l="Stärke mm"><input class="thk ${thkBad ? 'bad' : ''}" data-f="thk" inputmode="decimal" value="${r.thk != null ? fmtIn(r.thk, r.thk % 1 ? 2 : 0) : ''}" placeholder="mm"></td>
         <td class="num c-hole" data-l="Bohrungen/Stk"><input class="cnt" data-f="nHole" inputmode="numeric" value="${r.nHole || 0}"></td>
         <td class="num c-slot" data-l="Langlöcher/Stk"><input class="cnt" data-f="nSlot" inputmode="numeric" value="${r.nSlot || 0}"></td>
-        <td class="num c-dim" data-l="Abmessung mm">${dimText(r)}</td>
+        <td class="num c-dim" data-l="${r.manual ? 'Länge × Breite mm' : 'Abmessung mm'}">${r.manual
+          ? `<span class="dimin"><input class="dim" data-f="len" inputmode="decimal" value="${r.len > 0 ? fmtIn(r.len, r.len % 1 ? 1 : 0) : ''}" placeholder="L">×<input class="dim" data-f="wid" inputmode="decimal" value="${r.wid > 0 ? fmtIn(r.wid, r.wid % 1 ? 1 : 0) : ''}" placeholder="B"></span>`
+          : dimText(r)}</td>
         <td class="num c-area" data-l="${rectMode() ? 'Rechteck/Stk m²' : 'Fläche/Stk m²'}">${fmt(c.area / 1e6, 4)}</td>
         <td class="num c-pc" data-l="Gewicht/Stk kg">${fmt(c.kgPc, 3)}</td>
         <td class="num c-tot" data-l="Gesamt kg"><b>${fmt(c.kgTot, 2)}</b></td>
@@ -416,8 +438,45 @@
     else if (f === 'qty') { r.qty = Math.max(0, Math.round(num(inp.value) || 0)); r.qtyFromName = true; }
     else if (f === 'thk') { r.thk = num(inp.value); inp.classList.toggle('bad', !(r.thk > 0)); }
     else if (f === 'nHole' || f === 'nSlot') r[f] = Math.max(0, Math.round(num(inp.value) || 0));
+    else if (f === 'len' || f === 'wid') { r[f] = num(inp.value); compute(r); inp.classList.toggle('bad', !(r[f] > 0)); }
     renderSummary();
   });
+  // Vorschaubild manueller Platten nach Maßänderung aktualisieren
+  el.tbody.addEventListener('change', (e) => {
+    const f = e.target.dataset && e.target.dataset.f;
+    if (f !== 'len' && f !== 'wid') return;
+    const tr = e.target.closest('tr'), r = rows.find(x => x.id === +tr.dataset.id);
+    tr.querySelector('.c-thumb').innerHTML = thumb(r.res);
+  });
+
+  // ---------- Platte manuell hinzufügen ----------
+  const mf = { pos: $('mPos'), len: $('mLen'), wid: $('mWid'), thk: $('mThk'), qty: $('mQty'), add: $('mAdd'), msg: $('mMsg') };
+  function addManual() {
+    const L = num(mf.len.value), B = num(mf.wid.value), T = num(mf.thk.value);
+    const Q = Math.round(num(mf.qty.value) || 1);
+    const miss = [];
+    if (!(L > 0)) miss.push('Länge');
+    if (!(B > 0)) miss.push('Breite');
+    if (!(T > 0)) miss.push('Dicke');
+    if (miss.length) { mf.msg.textContent = 'Bitte ' + miss.join(', ') + ' eingeben.'; return; }
+    mf.msg.textContent = '';
+    const nManual = rows.filter(r => r.manual).length + 1;
+    const pos = mf.pos.value.trim() || ('M' + nManual);
+    const row = {
+      id: nextId++, manual: true, name: 'Manuelle Eingabe', path: 'manuell-' + nextId, size: 0,
+      pos, qty: Math.max(1, Q), thk: T, len: L, wid: B, nHole: 0, nSlot: 0, qtyFromName: true
+    };
+    compute(row);
+    rows.push(row);
+    sortRows();
+    render();
+    // für die nächste Platte: Maße leeren, Dicke und Stück behalten
+    mf.pos.value = ''; mf.len.value = ''; mf.wid.value = '';
+    mf.len.focus();
+    setStatus(`Platte Pos. ${pos} hinzugefügt (${fmt(L, 0)} × ${fmt(B, 0)} × ${fmt(T, T % 1 ? 1 : 0)} mm, ${row.qty} Stk).`);
+  }
+  mf.add.addEventListener('click', addManual);
+  [mf.pos, mf.len, mf.wid, mf.thk, mf.qty].forEach(i => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addManual(); } }));
   el.tbody.addEventListener('click', (e) => {
     const id = e.target.dataset && e.target.dataset.del;
     if (!id) return;
@@ -509,6 +568,7 @@
   }
 
   function holeText(r) {
+    if (r.manual) return '';
     if (!r.res || r.error) return r.error || '';
     const parts = [];
     const hl = r.res.holeList || [];

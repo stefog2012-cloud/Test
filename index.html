@@ -85,6 +85,12 @@ td input.qty { width: 64px; text-align: right; }
 td input.thk { width: 64px; text-align: right; }
 td input.pos { width: 80px; }
 td input.cnt { width: 48px; text-align: right; }
+td input.dim { width: 64px; text-align: right; }
+.dimin { display: inline-flex; align-items: center; gap: 3px; }
+.manual { border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.manual .mtitle { font-weight: 600; margin-bottom: 8px; }
+.mgrid { display: grid; grid-template-columns: repeat(5, minmax(80px, 1fr)) auto; gap: 8px; align-items: end; }
+@media (max-width: 720px) { .mgrid { grid-template-columns: 1fr 1fr; } .mgrid button { grid-column: 1 / -1; } }
 h3.sub { font-size: 14px; margin: 14px 0 6px; color: var(--muted); font-weight: 600; }
 table.bythk { max-width: 620px; }
 table.bythk tfoot td { border-top: 2px solid var(--text); }
@@ -116,7 +122,7 @@ tfoot td { font-weight: 600; border-bottom: none; }
   #posTable thead { display: none; }
   #posTable, #posTable tbody { display: block; }
   #tbody tr {
-    display: grid; grid-template-columns: 64px 1fr 1fr 32px; gap: 4px 10px;
+    display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 4px 10px;
     border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 10px;
   }
   #tbody td { border: none; padding: 0; white-space: normal; text-align: left; }
@@ -133,6 +139,10 @@ tfoot td { font-weight: 600; border-bottom: none; }
   #tbody td.c-hole { grid-column: 1 / 3; grid-row: 4; }
   #tbody td.c-slot { grid-column: 3 / 5; grid-row: 4; }
   #tbody td.c-hole input, #tbody td.c-slot input { width: 100%; text-align: left; }
+  #tbody td { min-width: 0; }
+  #tbody td input { max-width: 100%; }
+  #tbody td.c-dim .dimin { display: flex; width: 100%; }
+  #tbody td.c-dim input.dim { flex: 1 1 0; min-width: 0; width: auto; text-align: left; }
   #tbody td.c-dim { grid-column: 1 / 3; grid-row: 5; }
   #tbody td.c-area { grid-column: 3 / 5; grid-row: 5; }
   #tbody td.c-pc { grid-column: 1 / 3; grid-row: 6; }
@@ -159,7 +169,7 @@ tfoot td { font-weight: 600; border-bottom: none; }
   #posTable th { font-size: 9px; }
   #posTable th, #posTable td { padding: 4px 3px; }
   td.file { min-width: 0; max-width: 170px; font-size: 10px; }
-  td input.pos, td input.qty, td input.thk, td input.cnt { width: auto; max-width: 70px; font-size: 11px; }
+  td input.pos, td input.qty, td input.thk, td input.cnt, td input.dim { width: auto; max-width: 70px; font-size: 11px; }
   #posTable tfoot { display: table-row-group; }
   td.file .info, td.file .warn { font-size: 9px; max-width: none; }
   h2, h3 { break-after: avoid; page-break-after: avoid; }
@@ -273,6 +283,18 @@ tfoot td { font-weight: 600; border-bottom: none; }
         <button id="printBtn" class="secondary" type="button">🖨 Drucken / PDF</button>
       </div>
     </div>
+    <div class="manual noprint">
+      <div class="mtitle">➕ Platte manuell hinzufügen <span class="muted">(ohne DXF-Datei)</span></div>
+      <div class="mgrid" id="manualForm">
+        <label class="f">Pos.<input id="mPos" type="text" placeholder="z. B. 15"></label>
+        <label class="f">Länge mm<input id="mLen" type="text" inputmode="decimal"></label>
+        <label class="f">Breite mm<input id="mWid" type="text" inputmode="decimal"></label>
+        <label class="f">Dicke mm<input id="mThk" type="text" inputmode="decimal"></label>
+        <label class="f">Stück<input id="mQty" type="text" inputmode="numeric" value="1"></label>
+        <button id="mAdd" type="button">Hinzufügen</button>
+      </div>
+      <div id="mMsg" class="err" style="font-size:13px;min-height:1em"></div>
+    </div>
     <div class="tablewrap">
       <table id="posTable">
         <thead>
@@ -295,7 +317,7 @@ tfoot td { font-weight: 600; border-bottom: none; }
         <tfoot id="tfoot"></tfoot>
       </table>
     </div>
-    <div id="empty" class="empty">Noch keine DXF-Dateien geladen.</div>
+    <div id="empty" class="empty">Noch keine Positionen – DXF-Dateien laden oder Platte manuell hinzufügen.</div>
   </section>
 
   <section class="card">
